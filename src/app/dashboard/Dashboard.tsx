@@ -4,6 +4,7 @@ import { Logo } from "@/components/Nav";
 import type { Member, Project } from "@/lib/content";
 import type { Inquiry, InvoiceRecord } from "@/lib/db";
 import d from "./dash.module.css";
+import Agent from "./agent/Agent";
 import Inquiries from "./Inquiries";
 import Invoices from "./Invoices";
 import Members from "./Members";
@@ -13,7 +14,7 @@ import { api, ErrorBox, Unauthorized } from "./ui";
 
 export type Data = { inquiries: Inquiry[]; projects: Project[]; members: Member[]; invoices: InvoiceRecord[] };
 type Session = { signedIn: boolean; connected: boolean; devOpen: boolean; passwordSet: boolean };
-const SECTIONS = ["overview", "inquiries", "projects", "members", "invoices"] as const;
+const SECTIONS = ["overview", "inquiries", "projects", "members", "invoices", "agent"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 export default function Dashboard() {
@@ -38,20 +39,34 @@ export default function Dashboard() {
     }
   }, []);
 
+  // messages the agent drafted that wait for a person; quietly 0 when the agent is not connected
+  const [agentPending, setAgentPending] = useState(0);
+  const loadAgentPending = useCallback(() => {
+    fetch("/api/agent/outreach?status=pending_approval&limit=1")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => setAgentPending(r?.pagination?.total ?? 0))
+      .catch(() => setAgentPending(0));
+  }, []);
+
   const checkSession = useCallback(
-    () => api<Session>("/api/auth").then((s) => { setSession(s); if (s.signedIn) load(); }).catch(() => setError("Could not reach the server.")),
-    [load],
+    () => api<Session>("/api/auth").then((s) => { setSession(s); if (s.signedIn) { load(); loadAgentPending(); } }).catch(() => setError("Could not reach the server.")),
+    [load, loadAgentPending],
   );
   useEffect(() => { checkSession(); }, [checkSession]);
 
-  // the section lives in the URL hash so a refresh keeps your place
+  // the section lives in the URL hash so a refresh keeps your place (the agent adds "/view/id" after its name)
   useEffect(() => {
-    const read = () => { const h = location.hash.slice(1) as Section; if (SECTIONS.includes(h)) setSection(h); };
+    const read = () => { const h = location.hash.slice(1).split("/")[0] as Section; if (SECTIONS.includes(h)) setSection(h); };
     read();
     addEventListener("hashchange", read);
     return () => removeEventListener("hashchange", read);
   }, []);
-  const go = (s: Section) => { setSection(s); history.replaceState(null, "", `#${s}`); setMenuOpen(false); };
+  const go = (s: Section) => {
+    setSection(s);
+    history.replaceState(null, "", `#${s}`);
+    setMenuOpen(false);
+    if (s === "agent") loadAgentPending();
+  };
 
   if (!session) return error ? <div className={d.login}><ErrorBox title="Dashboard unavailable" error={error} retry={checkSession} /></div> : null;
   if (!session.signedIn) return <Login session={session} onDone={checkSession} />;
@@ -71,6 +86,7 @@ export default function Dashboard() {
           <button key={s} type="button" className={d.navItem} aria-current={section === s ? "page" : undefined} onClick={() => go(s)}>
             {s[0].toUpperCase() + s.slice(1)}
             {s === "inquiries" && unread > 0 && <span className={d.count} aria-label={`${unread} unread`}>{unread}</span>}
+            {s === "agent" && agentPending > 0 && <span className={d.count} aria-label={`${agentPending} messages waiting for approval`}>{agentPending}</span>}
           </button>
         ))}
         {menuOpen && <button type="button" className={d.navItem} onClick={() => setMenuOpen(false)}>Close menu</button>}
@@ -79,7 +95,10 @@ export default function Dashboard() {
         </div>
       </nav>
       <main className={d.main}>
-        {error ? (
+        {/* the agent has its own server and data, so it works even when the dashboard's own data does not load */}
+        {section === "agent" ? (
+          <Agent pending={agentPending} refreshCounts={loadAgentPending} signedOut={() => setSession((s) => (s ? { ...s, signedIn: false } : s))} />
+        ) : error ? (
           <ErrorBox title="Could not load the dashboard" error={error} retry={load} />
         ) : !data ? (
           <div aria-busy="true" aria-label="Loading">{[80, 60, 72, 50, 66].map((w, i) => <div key={i} className={d.skeleton} style={{ width: `${w}%` }} />)}</div>

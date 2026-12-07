@@ -28,7 +28,17 @@ The anon key is no longer used: every read and write goes through the server rou
 | `/` | Homepage from the FigCraft design (`../natynext-home.figcraft`, page "Homepage") |
 | `/works` | Every project, labelled by what it really is |
 | `/contact` | Project form → `contact_submissions` (Inquiries in the dashboard). `?plan=basic|interactive|scale|custom` preselects the budget |
-| `/dashboard` | Overview (month calendar), Inquiries, Projects, Members, Invoices |
+| `/dashboard` | Overview (month calendar), Inquiries, Projects, Members, Invoices, Agent |
+
+## Agent (client acquisition)
+
+`Dashboard → Agent` is the front end of the NATY acquisition agent, which runs as its own server (the `natyAGENT` Express backend, with its own Supabase project and Gemini/Geoapify/Tavily keys). The site and the agent stay independent: if the agent is down, only the Agent section says so.
+
+- **Connect it:** set `AGENT_API_URL` (the agent's address) and `AGENT_API_KEY` (its `INTERNAL_API_KEY`) in `.env.local` and on the host. Both are server-only.
+- **How calls flow:** the browser calls `/api/agent/...` on this site; `src/app/api/agent/[...path]/route.ts` checks the dashboard session, allows only the agent routes listed in `src/lib/agent.ts`, and forwards them with the key. A rejected key comes back as a setup error, never as a sign-out.
+- **Views:** Overview (what needs attention, last 30 days), Leads (research, score with evidence, website audit, sources), Campaigns (targets, lead search), Outreach (edit → approve → send), Activity (every agent run).
+- **Human approval:** approving never sends. Sending is a second, separate click with a confirmation, and automatic e-mail only exists when the agent server turns it on. The team password has no names, so approvals ask for the person's name (remembered in that browser) and the agent records it.
+- Map data shows "© OpenStreetMap contributors" and "Powered by Geoapify" on every lead from Geoapify, as their terms require.
 
 ## Notes
 
